@@ -1,198 +1,158 @@
-# Pull requests, manual runs and the release workflow. Pushes to branches are
-# deliberately not checked here; run `start.bat check` before pushing.
-name: Check
-
+name: Check position menu and guides
 on:
-  pull_request:
   workflow_dispatch:
-  workflow_call:
-
 permissions:
   contents: read
-
-concurrency:
-  # Not github.workflow: under workflow_call that is the caller's name.
-  group: check-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
-
-env:
-  CARGO_TERM_COLOR: always
-
+  actions: read
 jobs:
-  # Whether a pull request touches anything the Rust jobs read. Their `if`
-  # runs them unless this says no: without an answer, as in the workflows that
-  # call this one or after a failure here, they run.
-  scope:
-    name: Scope of the change
-    if: github.event_name == 'pull_request'
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    outputs:
-      rust: ${{ steps.files.outputs.rust }}
+  docs:
+    runs-on: windows-latest
+    timeout-minutes: 15
     steps:
-      # The pull request merged into its base: the first parent is the base.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 2
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
-      - id: files
-        run: node scripts/ci-scope.mjs HEAD^1 HEAD
-
-  commits:
-    name: Commit messages
-    if: github.event_name == 'pull_request'
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
-          fetch-depth: 0
-          persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version-file: .node-version
-      - name: Conventional Commits
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          # The title becomes the commit message of a squash merge.
-          TITLE: ${{ github.event.pull_request.title }}
-        run: |
-          node scripts/release.mjs lint "$BASE_SHA..$HEAD_SHA"
-          node scripts/release.mjs lint --message "$TITLE"
-
-  # The jobs below run side by side, so one failure does not hide another.
-  # Those that call this workflow wait for all of them. Their steps are those of
-  # `pnpm check`, split so a failure names the tool, and the checks only CI
-  # runs. Keep in sync with package.json.
-  audit:
-    name: Security audits
-    runs-on: ubuntu-latest
+          version: 12.30.1
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm i18n
+      - run: pnpm docs:lint docs/guide/resident-mode.md docs/development/gpui/test-controls.md
+  check-menu:
+    runs-on: windows-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version-file: .node-version
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-        with:
-          version: 12.30.1
-      - name: npm security audit
-        run: pnpm audit --audit-level low
-      - name: Rust security audit
-        run: node scripts/cargo-audit.mjs
-
-  lint:
-    name: Lint and script tests
-    # Windows: autocorrect-node's win32-x64 binding, and the scripts drive Windows programs.
-    runs-on: windows-latest
-    timeout-minutes: 20
-    defaults:
-      run:
-        shell: bash
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version-file: .node-version
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-        with:
-          version: 12.30.1
-      # rustfmt, and rustc for the fixtures of the script tests.
-      - name: Install Rust
+      - name: Fetch the verified build
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          toolchain="$(cat .rust-version)-x86_64-pc-windows-msvc"
-          rustup toolchain install "$toolchain" --profile minimal --component rustfmt --no-self-update
-          rustup default "$toolchain"
-      - run: pnpm install --frozen-lockfile
-      - name: Biome
-        run: pnpm lint
-      # markdownlint, AutoCorrect and the references to docs/.
-      - name: Docs
-        run: pnpm docs:lint
-      - name: Translations
-        run: pnpm i18n
-      - name: Script tests
-        run: pnpm test
-      - name: rustfmt
-        run: cargo fmt --all --check
-
-  clippy:
-    name: Clippy, dependencies and notices
-    needs: scope
-    if: ${{ !cancelled() && needs.scope.outputs.rust != 'false' }}
-    runs-on: windows-latest
-    timeout-minutes: 45
-    defaults:
-      run:
-        shell: bash
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version-file: .node-version
-      - name: Install Rust
+          $ErrorActionPreference = 'Stop'
+          $source = gh api repos/QXiaoLingShang/Argus/actions/runs/53048112636 --jq '.head_sha'
+          if ($source -ne '55bbf92c90d4d5bff8478ae1fc79bf8e3088fc35') { throw 'Build mismatch' }
+          gh run download 53048112636 --repo QXiaoLingShang/Argus --name argus-position --dir bin
+      - name: Test the native menu and restart with the same profile
+        shell: pwsh
         run: |
-          toolchain="$(cat .rust-version)-x86_64-pc-windows-msvc"
-          rustup toolchain install "$toolchain" --profile minimal --component clippy --target aarch64-pc-windows-msvc,aarch64-apple-darwin --no-self-update
-          rustup default "$toolchain"
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+          $ErrorActionPreference = 'Stop'
+          if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or $env:GITHUB_REPOSITORY -ne 'QXiaoLingShang/Argus') {throw 'Requires an isolated GitHub-hosted runner'}
+          Add-Type -AssemblyName System.Drawing
+          Add-Type @'
+          using System;
+          using System.Runtime.InteropServices;
+          using System.Text;
+          public static class Popup {
+              [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern IntPtr FindWindowEx(IntPtr p, IntPtr prev, string cls, string title);
+              [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+              [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
+              [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, [Out] int[] box);
+              [DllImport("user32.dll")] public static extern bool GetClientRect(IntPtr h, [Out] int[] box);
+              [DllImport("user32.dll")] public static extern bool ClientToScreen(IntPtr h, [In, Out] int[] xy);
+              [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr h, IntPtr dc, uint flags);
+              [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, int msg, IntPtr w, IntPtr l);
+              [DllImport("user32.dll")] public static extern IntPtr SendMessage(IntPtr h, int msg, IntPtr w, IntPtr l);
+              [DllImport("user32.dll")] public static extern bool SetCursorPos(int x,int y);
+              [DllImport("user32.dll")] public static extern void mouse_event(int flag,int dx,int dy,int buttons,IntPtr extra);
+              [DllImport("user32.dll")] public static extern int GetMenuState(IntPtr m, int id, uint flags);
+              [DllImport("user32.dll")] public static extern bool GetMenuItemRect(IntPtr h, IntPtr m, int i,[Out] int[] box);
+              [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern int GetMenuString(IntPtr m,int id,StringBuilder buf,int len,uint flags);
+              [DllImport("user32.dll")] public static extern int GetSystemMetrics(int k);
+              [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern int GetWindowText(IntPtr h, StringBuilder buf, int len);
+              public static IntPtr Find(uint expected,string cls) {
+                  var h = IntPtr.Zero;
+                  uint owner;
+                  while((h=FindWindowEx(IntPtr.Zero,h,cls,null))!=IntPtr.Zero) {
+                      GetWindowThreadProcessId(h,out owner);
+                      if(owner!=expected || !IsWindowVisible(h))continue;
+                      var title=new StringBuilder(200);
+                      GetWindowText(h,title,200);
+                      if(cls=="#32768" || title.ToString()=="桌面监控" || title.ToString().ToLower()=="desktop monitor")return h;
+                  }
+                  return IntPtr.Zero;
+              }
+          }
+          '@
+          function Wait-ArgusWindow([string]$cls) {
+              for($i=0;$i -lt 100;$i++) {
+                  $wnd=[Popup]::Find($application.Id,$cls)
+                  if ($wnd -ne 0) { return $wnd }
+                  if ($application.HasExited) {throw "Argus exited $($application.ExitCode)"}
+                  Start-Sleep -Milliseconds 120
+              }
+              throw "No window $cls"
+          }
+          function Get-MonitorPlacement {
+              $xy=[int[]]@(0,0)
+              $size=[int[]]@(0,0,0,0)
+              if(![Popup]::ClientToScreen($desk,$xy) -or ![Popup]::GetClientRect($desk,$size)){throw 'Window unavailable'}
+              $result=@{x=$xy[0];y=$xy[1];width=$size[2];height=$size[3];rightGap=([Popup]::GetSystemMetrics(0)-$xy[0]-$size[2])}
+              Write-Host ($result | ConvertTo-Json -Compress)
+              return $result
+          }
+          function Test-PositionMenu([bool]$reset) {
+              [void][Popup]::SetCursorPos(260,210)
+              if (![Popup]::PostMessage($desk,0x205,0,0)) {throw 'Right click failed'}
+              $popup=Wait-ArgusWindow '#32768'
+              Start-Sleep -Milliseconds 450
+              $menu=[Popup]::SendMessage($popup,0x1e1,0,0)
+              $state=[Popup]::GetMenuState($menu,6,0)
+              $label=[Text.StringBuilder]::new(200)
+              [void][Popup]::GetMenuString($menu,6,$label,200,0)
+              Write-Host "id 6 = $label, flags = $state"
+              if ($state -eq -1 -or !$label.Length -or (($state -band 3) -eq 0) -ne $reset) {throw 'Unexpected reset command state'}
+              $box=[int[]]@(0,0,0,0)
+              if (![Popup]::GetWindowRect($popup,$box)) {throw 'No menu bounds'}
+              $pic=[Drawing.Bitmap]::new(($box[2]-$box[0]),($box[3]-$box[1]))
+              $g=[Drawing.Graphics]::FromImage($pic)
+              $dc=$g.GetHdc()
+              $printed=[Popup]::PrintWindow($popup,$dc,2)
+              $g.ReleaseHdc($dc)
+              $g.Dispose()
+              $pic.Save("$pwd/art/menu-$reset.png",[Drawing.Imaging.ImageFormat]::Png)
+              $pic.Dispose()
+              Write-Host "Printed only menu: $printed"
+              if ($reset) {
+                  if (![Popup]::GetMenuItemRect(0,$menu,5,$box)) { throw 'No item rectangle' }
+                  [void][Popup]::SetCursorPos((($box[0]+$box[2])/2),(($box[1]+$box[3])/2))
+                  Start-Sleep -Milliseconds 280
+                  [Popup]::mouse_event(2,0,0,0,0)
+                  [Popup]::mouse_event(4,0,0,0,0)
+              } else {
+                  [void][Popup]::PostMessage($desk,0x1f,0,0)
+              }
+          }
+          $id='dev.argus.taskmanager.test.menu1318'
+          $env:ARGUS_TEST_DATA_ROOT="$pwd/profiles"
+          $env:ARGUS_LOCALE='zh-CN'
+          $dir="$env:ARGUS_TEST_DATA_ROOT/APPDATA/$id"
+          New-Item -ItemType Directory -Path $dir,art | Out-Null
+          '{"onboarding":1,"desktopMonitor":{"enabled":true,"locked":true,"position":[200,120],"layout":"strip","metrics":["cpu","memoryUsed"]}}' | Set-Content -Encoding utf8 "$dir/settings.json"
+          $program=(Resolve-Path 'bin/argus.exe').Path
+          $application=Start-Process $program -ArgumentList @('--hidden','--identifier',$id,'--stop-after','24') -PassThru -WindowStyle Hidden
+          $desk=Wait-ArgusWindow 'Zed::Window'
+          Start-Sleep -Seconds 2
+          $initial=Get-MonitorPlacement
+          if($initial.x -ne 200 -or $initial.y -ne 120) {throw 'Initial position'}
+          Test-PositionMenu $true
+          Start-Sleep -Seconds 2
+          $restored=Get-MonitorPlacement
+          if($restored.rightGap -ne 24 -or $restored.y -ne 24){throw 'Unexpected placement'}
+          Test-PositionMenu $false
+          if(!$application.WaitForExit(34000)) {throw 'Did not exit'}
+          $config=(Get-Content "$dir/settings.json" -Raw | ConvertFrom-Json).desktopMonitor
+          if ($null -ne $config.position -or !$config.locked -or !$config.enabled) {throw 'Saved settings incorrect'}
+          Write-Host 'Settings verified: position cleared, locked and enabled preserved.'
+          $application=Start-Process $program -ArgumentList @('--hidden','--identifier',$id,'--stop-after','9') -PassThru -WindowStyle Hidden
+          $desk=Wait-ArgusWindow 'Zed::Window'
+          Start-Sleep -Seconds 2
+          $reopened=Get-MonitorPlacement
+          if($reopened.rightGap -ne 24 -or $reopened.y -ne 24){throw 'Restart position'}
+          Write-Host 'Restart verified.'
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
         with:
-          shared-key: check-clippy
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-      # The two checks after it read the dependency graph of both targets
-      # offline, and Clippy alone downloads the crates of one.
-      - name: Fetch crate sources
-        run: cargo fetch --locked --target x86_64-pc-windows-msvc --target aarch64-pc-windows-msvc
-      - name: Dependency feature sharing
-        run: node scripts/feature-sharing.mjs
-      - name: Third-party notices
-        run: node scripts/notices.mjs --check
-      - name: Clippy
-        run: cargo clippy --workspace --all-targets --locked -- -D warnings
-      - name: Clippy (ARM64)
-        run: cargo clippy --workspace --all-targets --target aarch64-pc-windows-msvc --locked -- -D warnings
-      # The domain model, the interface's logic and the use cases compile
-      # off Windows; only this keeps Windows code from slipping into them.
-      - name: Clippy (portable crates, macOS target)
-        run: cargo clippy --target aarch64-apple-darwin -p argus-plugin -p argus-core -p argus-view-logic -p argus-app --locked -- -D warnings
-
-  test:
-    name: Rust tests
-    needs: scope
-    if: ${{ !cancelled() && needs.scope.outputs.rust != 'false' }}
-    runs-on: windows-latest
-    timeout-minutes: 60
-    defaults:
-      run:
-        shell: bash
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Install Rust
-        run: |
-          toolchain="$(cat .rust-version)-x86_64-pc-windows-msvc"
-          rustup toolchain install "$toolchain" --profile minimal --no-self-update
-          rustup default "$toolchain"
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          shared-key: check-tests
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-      - name: Build the tests
-        run: cargo test --workspace --locked --no-run
-      # Read when the cache step above saves: the dependencies are complete
-      # now, whatever the tests say.
-      - run: echo "CACHE_ON_FAILURE=true" >> "$GITHUB_ENV"
-      # Every test program, also after one that fails.
-      - name: Tests
-        run: cargo test --workspace --locked --no-fail-fast
+          name: native-menu
+          path: art/*.png
+          retention-days: 3

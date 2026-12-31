@@ -278,6 +278,7 @@
       "open": "Open Argus",
       "topmost": "Always on top",
       "locked": "Lock position",
+      "resetPosition": "Restore default position",
       "settings": "Edit desktop monitor…",
       "hide": "Turn off desktop monitor",
       "look": "Layout",

@@ -425,6 +425,21 @@ fn move_client(hwnd: HWND, x: i32, y: i32) {
     }
 }
 
+/// Moves the window as a drag that ends with its client area at (x, y) does:
+/// inside the work area there. Where it got to.
+pub(crate) fn drag_to(window: super::WindowHandle, x: i32, y: i32) -> [i32; 2] {
+    let hwnd = window.0;
+    let mut client = RECT::default();
+    if let Some(work) = work_area(x, y)
+        && unsafe { GetClientRect(hwnd, &mut client) }.is_ok()
+    {
+        let (x, y) = inside(x, y, client.right, client.bottom, work);
+        move_client(hwnd, x, y);
+    }
+    let origin = client_origin(hwnd);
+    [origin.x, origin.y]
+}
+
 /// The monitor's menu at the pointer. Showing Argus happens here; the
 /// interface changes the settings for the other items.
 fn menu(hwnd: HWND) {

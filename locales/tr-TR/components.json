@@ -243,7 +243,8 @@
       "list": "Liste",
       "curves": "Eğriler",
       "gauges": "Göstergeler",
-      "classic": "Klasik"
+      "classic": "Klasik",
+      "plain": "Sade"
     },
     "grouping": {
       "title": "Grup görünümü",
@@ -331,6 +332,13 @@
     "position": {
       "manual": "Elle konumlandırıldı",
       "automatic": "Ana ekranın sağ üst köşesinde"
+    },
+    "pairs": {
+      "title": "Çift hızlar",
+      "desc": "Şeritte disk okuma ve yazma ile ağ alma ve gönderme hızlarının nasıl yerleştirileceği.",
+      "stacked": "İki satır",
+      "beside": "Yan yana",
+      "plain": "Sade stil her zaman iki satır kullanır."
     }
   },
   "taskbar": {
